@@ -1,3 +1,4 @@
+[Thanks for linux.do](https://linux.do/)
 # Binance Square Chat API
 
 一个非官方的 Binance Square 私聊 Python 客户端和 FastAPI 包装。项目形态参考
