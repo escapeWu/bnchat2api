@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>BN Chat Dev Console</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+    <link rel="stylesheet" href="/assets/app.css">
+    <script src="/assets/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <header class="sidebar-header">
+          <div>
+            <p class="eyebrow">Agent REST API</p>
+            <h1>BN Chat Dev</h1>
+          </div>
+          <button class="icon-button" id="open-settings" type="button" aria-label="凭证设置">
+            <span aria-hidden="true">⚙</span>
+          </button>
+        </header>
+
+        <div class="connection-card">
+          <span class="status-dot" id="status-dot"></span>
+          <div class="status-copy">
+            <strong id="status-label">正在检查</strong>
+            <span id="status-detail">连接本地服务…</span>
+          </div>
+          <button class="text-button" id="retry-client" type="button">重试</button>
+        </div>
+
+        <label class="search-box">
+          <span aria-hidden="true">⌕</span>
+          <input id="chat-search" type="search" placeholder="搜索会话" autocomplete="off">
+        </label>
+
+        <div class="section-label">
+          <span>聊天</span>
+          <span id="chat-count">0</span>
+        </div>
+        <div class="chat-list" id="chat-list" role="listbox" aria-label="会话列表"></div>
+
+        <footer class="sidebar-footer">
+          <a href="/docs" target="_blank" rel="noreferrer">REST API 文档 ↗</a>
+          <span>v0.4.0</span>
+        </footer>
+      </aside>
+
+      <main class="conversation">
+        <header class="conversation-header">
+          <div class="avatar avatar-large" id="active-avatar">BN</div>
+          <div class="conversation-title">
+            <strong id="active-name">选择一个会话</strong>
+            <span id="active-meta">Cookie 与 API 准备好后即可调试收发消息</span>
+          </div>
+          <div class="live-badge" id="live-badge"><span></span>实时事件</div>
+        </header>
+
+        <section class="notice" id="credential-notice" hidden>
+          <div>
+            <strong>需要 Binance Cookie</strong>
+            <span id="credential-message">上传浏览器导出的 Netscape cookies.txt 后自动恢复连接。</span>
+          </div>
+          <button class="primary-button compact" id="notice-import" type="button">立即录入</button>
+        </section>
+
+        <section class="messages" id="messages" aria-live="polite">
+          <div class="empty-state" id="empty-state">
+            <div class="empty-icon">⌁</div>
+            <h2>开发调试控制台</h2>
+            <p>左侧选择会话以读取历史，并通过 REST API 与 SSE 调试消息收发。</p>
+          </div>
+        </section>
+
+        <form class="composer" id="composer">
+          <textarea
+            id="message-input"
+            rows="1"
+            maxlength="10000"
+            placeholder="选择会话后输入消息"
+            disabled
+          ></textarea>
+          <button class="send-button" id="send-message" type="submit" disabled>
+            <span>发送</span>
+            <span aria-hidden="true">↗</span>
+          </button>
+        </form>
+      </main>
+    </div>
+
+    <div class="modal-backdrop" id="settings-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <header class="modal-header">
+          <div>
+            <p class="eyebrow">本地配置</p>
+            <h2 id="settings-title">连接与 Cookie</h2>
+          </div>
+          <button class="icon-button" id="close-settings" type="button" aria-label="关闭">×</button>
+        </header>
+
+        <div class="modal-body">
+          <form class="api-key-form" id="api-key-form">
+            <label class="field">
+              <span>API Key</span>
+              <input id="api-key" type="password" autocomplete="off" placeholder="填写 .env 中的 BINANCE_CHAT_API_KEY">
+              <small>只保存在当前浏览器标签页的 sessionStorage，不会写回服务器。</small>
+            </label>
+            <button class="secondary-button" id="apply-api-key" type="submit">应用 API Key</button>
+          </form>
+
+          <div class="divider"><span>Cookie 登录态</span></div>
+
+          <label class="file-drop" for="cookie-file">
+            <input id="cookie-file" type="file" accept=".txt,text/plain">
+            <span class="file-icon">⇧</span>
+            <strong>选择 cookies.txt</strong>
+            <small id="file-label">Netscape 格式，最大 10 MiB</small>
+          </label>
+
+          <label class="field">
+            <span>或粘贴文件内容</span>
+            <textarea id="cookie-content" rows="7" spellcheck="false" placeholder="# Netscape HTTP Cookie File&#10;.binance.com  ..."></textarea>
+          </label>
+
+          <div class="privacy-note">
+            Cookie 只发送到当前本地服务，写入 Docker 持久卷；服务不会返回 Cookie 内容。
+          </div>
+          <div class="form-error" id="settings-error" hidden></div>
+        </div>
+
+        <footer class="modal-footer">
+          <span id="import-progress">缺少或过期时可随时重新上传</span>
+          <button class="primary-button" id="import-cookie" type="button">保存并连接</button>
+        </footer>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

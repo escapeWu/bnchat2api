@@ -1,0 +1,41 @@
+services:
+  binance-chat-api:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BINANCE_CHAT_HOST: 0.0.0.0
+      BINANCE_CHAT_PORT: 8102
+      BINANCE_CHAT_SESSION_PATH: /app/data/binance-chat.session
+      BINANCE_CHAT_COOKIE_FILE: /app/data/www.binance.com_cookies.txt
+      BINANCE_CHAT_COOKIE_BROWSER_CHANNEL: bundled
+      BINANCE_CHAT_API_KEY: "${BINANCE_CHAT_API_KEY:?Set BINANCE_CHAT_API_KEY in .env}"
+    ports:
+      - "127.0.0.1:${BINANCE_CHAT_HOST_PORT:-8102}:8102"
+    volumes:
+      - binance-chat-data:/app/data
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+      - /home/app/.cache:size=64m,uid=10001,gid=10001,mode=0700
+    shm_size: 1gb
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json,urllib.request;
+          data=json.load(urllib.request.urlopen('http://127.0.0.1:8102/healthz',timeout=3));
+          raise SystemExit(0 if data.get('ok') else 1)
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+
+volumes:
+  binance-chat-data:
