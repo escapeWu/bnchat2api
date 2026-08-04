@@ -112,6 +112,8 @@ wss://im.binance.com/binance_chat
 `sessionId`、`sessionName`、`sessionType`、`sessionSource`、`lastMessageTime`、`lastUnifiedMessage`、
 `unreadMessageCount`、`userDetailVo`、`isMuted`、`scenario`、`isArchived`。
 
+本项目以服务端 `unreadMessageCount` 作为断线恢复后的未读真相。实时 WebSocket/SSE 只用于低延迟通知，不承诺持久重放。读取历史不会自动标记已读；调用方完成处理后，才通过 `mark-message-read` 显式提交已读状态。
+
 历史消息的主要字段：
 
 `scenario`、`localId`、`msgId`、`sessionId`、`sessionType`、`msgType`、`subMsgType`、`self`、

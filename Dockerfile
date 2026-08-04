@@ -7,9 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY pyproject.toml README.md ./
+COPY pyproject.toml ./
 RUN mkdir -p src/binance_chat_api && \
     touch src/binance_chat_api/__init__.py && \
+    touch README.md && \
     pip install '.[browser]' && \
     python -m playwright install --with-deps chromium && \
     rm -rf /var/lib/apt/lists/* && \
@@ -19,6 +20,7 @@ RUN mkdir -p src/binance_chat_api && \
     chown -R app:app /app/data /home/app && \
     chmod -R a+rX /ms-playwright
 
+COPY README.md ./
 COPY src ./src
 RUN pip install --no-deps --force-reinstall .
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Binance Chat Agent"
+  short_description: "通过本地 bnchat2api 安全处理聊天与未读消息"
+  default_prompt: "Use $binance-chat to inspect and process my unread Binance chats safely."

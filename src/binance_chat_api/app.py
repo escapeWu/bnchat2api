@@ -36,9 +36,11 @@ from .models import (
     ClientStatus,
     CookieImportResponse,
     HealthStatus,
+    MarkReadResponse,
     MessageListResponse,
     SendMessageRequest,
     SentMessage,
+    UnreadListResponse,
 )
 from .protocol import ClientState, SessionType
 from .session import CookieEntry, SessionFileLock, SessionStore
@@ -194,7 +196,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application = FastAPI(
         title="Binance Square Chat API",
-        version="0.4.0",
+        version="0.5.0",
         description=(
             "Unofficial wrapper for a user-imported Binance Square browser session. "
             "Private and unstable protocol; not a Binance product."
@@ -337,6 +339,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return await client.list_chats(rows=rows, include_archived=archived)
 
     @application.get(
+        "/v1/unread",
+        response_model=UnreadListResponse,
+        dependencies=[Depends(authorize)],
+        summary="List server-authoritative unread chat sessions",
+    )
+    async def list_unread(
+        rows: int = Query(default=100, ge=1, le=100),
+        archived: bool = False,
+        session_type: SessionType | None = None,
+        client: BinanceChatClient = live_client_dependency,
+    ) -> UnreadListResponse:
+        return await client.list_unread(
+            rows=rows,
+            include_archived=archived,
+            session_type=session_type,
+        )
+
+    @application.get(
         "/v1/chats/{session_id}/messages",
         response_model=MessageListResponse,
         dependencies=[Depends(authorize)],
@@ -356,6 +376,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             min_msg_id=min_msg_id,
             session_type=session_type,
         )
+
+    @application.post(
+        "/v1/chats/{session_id}/read",
+        response_model=MarkReadResponse,
+        dependencies=[Depends(authorize)],
+        summary="Mark a chat read after the caller has processed its messages",
+    )
+    async def mark_chat_read(
+        session_id: str,
+        client: BinanceChatClient = live_client_dependency,
+    ) -> MarkReadResponse:
+        result = await client.mark_message_read(session_id)
+        return MarkReadResponse(session_id=session_id, result=result)
 
     @application.post("/v1/messages", response_model=SentMessage, dependencies=[Depends(authorize)])
     async def send_message(

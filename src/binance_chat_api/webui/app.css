@@ -313,10 +313,32 @@ input::placeholder {
 }
 
 .chat-time {
-  align-self: start;
   padding-top: 2px;
   color: #7e899c;
   font-size: 10px;
+}
+
+.chat-meta {
+  display: flex;
+  min-width: 30px;
+  align-self: stretch;
+  align-items: flex-end;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.unread-badge {
+  display: grid;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  place-items: center;
+  border-radius: 999px;
+  color: #16120a;
+  background: var(--accent);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .list-placeholder {

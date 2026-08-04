@@ -237,9 +237,35 @@ curl 'http://127.0.0.1:8102/v1/chats/会话ID/messages?rows=100&direction=down'
 curl -N http://127.0.0.1:8102/v1/events
 ```
 
+查询未读会话，并在处理完成后显式标记已读：
+
+```bash
+curl 'http://127.0.0.1:8102/v1/unread?rows=100' \
+  -H "X-API-Key: $BINANCE_CHAT_API_KEY"
+
+curl -X POST 'http://127.0.0.1:8102/v1/chats/会话ID/read' \
+  -H "X-API-Key: $BINANCE_CHAT_API_KEY"
+```
+
+读取历史或收到 SSE 事件不会自动标记已读。调用方应当先完成消息处理，再调用 `read`；SSE 断线重连后应重新查询 `unread`，以 Binance 服务端未读状态补偿可能漏掉的实时事件。
+
 ## Agent CLI 和 Skill
 
 安装项目后会提供独立的 `bnchat` Agent CLI。它只调用本地 Docker 暴露的 FastAPI HTTP API；Docker 服务是唯一连接 Binance 的组件。CLI 默认输出机器可解析 JSON，`--pretty` 可用于非流式结果的人类可读格式。CLI 不读取或输出 Cookie，也没有 `--api-key` 参数。API key 只由 `Settings` 从环境或 `.env` 读取，并在配置时作为 `X-API-Key` 发送。
+
+从项目目录外运行时，CLI 会回退读取 `~/.config/bnchat2api/agent.env`；也可以通过 `BINANCE_CHAT_AGENT_ENV_FILE` 指定配置文件。该文件应保持 `0600`，不要把 API Key 放进命令参数、日志或 Agent 提示词。
+
+本机开发可将 CLI 和 Skill 直接链接到当前项目，避免复制配置或产生两份 Skill：
+
+```bash
+uv tool install --editable .
+mkdir -p ~/.config/bnchat2api ~/.codex/skills
+chmod 700 ~/.config/bnchat2api
+ln -s "$PWD/.env" ~/.config/bnchat2api/agent.env
+ln -s "$PWD/.agents/skills/binance-chat" ~/.codex/skills/binance-chat
+```
+
+若目标已存在，请保留原配置并使用 `BINANCE_CHAT_AGENT_ENV_FILE` 显式选择，不要直接覆盖其他环境的凭证。
 
 默认服务 URL 优先使用 `BINANCE_CHAT_API_URL`，否则使用
 `http://127.0.0.1:${BINANCE_CHAT_HOST_PORT:-8102}`。`--url` 可覆盖 URL，`--timeout` 设置 HTTP 超时和事件等待总时限：
@@ -249,6 +275,9 @@ bnchat status
 bnchat --pretty status
 bnchat chats --type private --limit 100
 bnchat chats --type group --limit 100
+bnchat unread --type all --limit 100
+bnchat history SESSION_ID --type private --limit 100
+bnchat read SESSION_ID
 bnchat send --session-id SESSION_ID --type private --text 'hello'
 bnchat send --session-id GROUP_SESSION_ID --type group --text 'hello' --no-wait
 bnchat send --target '联系人精确名称' --text 'hello'
@@ -259,7 +288,7 @@ bnchat events --limit 10 --timeout 30
 bnchat --url http://127.0.0.1:8111 --timeout 15 events --limit 0
 ```
 
-先用 `chats` 按 `private` 或 `group` 找到准确的 `sessionId`，发送时优先使用 `--session-id` 并显式指定 `--type`。`--target` 只用于精确名称备用解析，服务端会决定实际会话类型。`history` 默认和最大返回数都是 100。`events` 将 SSE 的每个 `data:` JSON 输出为一行 NDJSON，并在达到限制、连接结束或超时时输出 summary；超时没有事件时正常返回，不会无限挂起。发送确认超时后，只有对同一逻辑消息复用同一个 UUID v4 `--idempotency-key` 才可重试。
+先用 `chats` 按 `private` 或 `group` 找到准确的 `sessionId`，发送时优先使用 `--session-id` 并显式指定 `--type`。`--target` 只用于精确名称备用解析，服务端会决定实际会话类型。处理未读消息时使用 `unread -> history -> read`，只有处理成功后才执行 `read`。`history` 默认和最大返回数都是 100。`events` 将 SSE 的每个 `data:` JSON 输出为一行 NDJSON，并在达到限制、连接结束或超时时输出 summary；超时没有事件时正常返回，不会无限挂起，重连后使用 `unread` 补偿。发送确认超时后，只有对同一逻辑消息复用同一个 UUID v4 `--idempotency-key` 才可重试。
 
 完整的命令式 Agent 操作规则见 [`.agents/skills/binance-chat/SKILL.md`](.agents/skills/binance-chat/SKILL.md)。
 

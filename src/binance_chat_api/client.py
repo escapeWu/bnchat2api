@@ -25,7 +25,14 @@ from .exceptions import (
     SessionExpiredError,
     TargetNotFoundError,
 )
-from .models import ChatListResponse, ClientStatus, MessageListResponse, SentMessage
+from .models import (
+    ChatListResponse,
+    ClientStatus,
+    MessageListResponse,
+    SentMessage,
+    UnreadChat,
+    UnreadListResponse,
+)
 from .protocol import (
     BASE_URL,
     CHAT_LIST,
@@ -300,6 +307,70 @@ class BinanceChatClient:
     async def mark_message_read(self, session_id: str) -> int:
         payload = await self._request("POST", MARK_MESSAGE_READ, json_body={"groupId": session_id})
         return int(payload.get("data") or 0)
+
+    async def list_unread(
+        self,
+        *,
+        rows: int = 100,
+        include_archived: bool = False,
+        session_type: SessionType | None = None,
+    ) -> UnreadListResponse:
+        response = await self.list_chats(rows=rows, include_archived=include_archived)
+        unread: list[UnreadChat] = []
+        unread_total = 0
+        for chat in response.chats:
+            raw_count = chat.get("unreadMessageCount", 0)
+            try:
+                count = max(0, int(raw_count))
+            except (TypeError, ValueError):
+                count = 0
+            if count == 0:
+                continue
+            raw_session_id = chat.get("sessionId")
+            if not isinstance(raw_session_id, str) or not raw_session_id:
+                raise ProtocolError("unread chat has no sessionId")
+            raw_type = str(chat.get("sessionType") or SessionType.PRIVATE.value).upper()
+            current_type = (
+                SessionType.GROUP if raw_type == SessionType.GROUP.value else SessionType.PRIVATE
+            )
+            if session_type is not None and current_type != session_type:
+                continue
+            raw_name = chat.get("sessionName")
+            detail = chat.get("userDetailVo") or {}
+            session_name = raw_name or (
+                detail.get("nickName") if isinstance(detail, dict) else None
+            )
+            if not isinstance(session_name, str):
+                session_name = None
+            last_message = chat.get("lastUnifiedMessage") or chat.get("lastMessage")
+            if not isinstance(last_message, dict):
+                last_message = None
+            raw_message_id = last_message.get("msgId") if last_message else None
+            last_message_id = raw_message_id if isinstance(raw_message_id, str) else None
+            raw_time = chat.get("lastMessageTime")
+            if raw_time is None and last_message:
+                raw_time = last_message.get("timestamp")
+            try:
+                last_message_time = int(raw_time) if raw_time is not None else None
+            except (TypeError, ValueError):
+                last_message_time = None
+            unread.append(
+                UnreadChat(
+                    session_id=raw_session_id,
+                    session_name=session_name,
+                    session_type=current_type,
+                    unread_count=count,
+                    last_message_id=last_message_id,
+                    last_message_time=last_message_time,
+                    last_message=last_message,
+                )
+            )
+            unread_total += count
+        return UnreadListResponse(
+            chats=unread,
+            total=len(unread),
+            unread_total=unread_total,
+        )
 
     async def send_text(
         self,

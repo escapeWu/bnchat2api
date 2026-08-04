@@ -160,3 +160,76 @@ async def test_message_list_default_rows_is_100():
     assert observed["body"]["rows"] == 100
     assert client._http is not None
     await client._http.aclose()
+
+
+@pytest.mark.asyncio
+async def test_unread_normalization_and_mark_read_request_shape():
+    observed: list[tuple[str, dict[str, object]]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        observed.append((request.url.path, body))
+        if request.url.path.endswith("chat-list"):
+            return httpx.Response(
+                200,
+                json={
+                    "code": "000000",
+                    "success": True,
+                    "data": [
+                        {
+                            "sessionId": "private-1",
+                            "sessionName": "Alice",
+                            "sessionType": "PRIVATE",
+                            "unreadMessageCount": 3,
+                            "lastMessageTime": 1234,
+                            "lastUnifiedMessage": {
+                                "msgId": "message-3",
+                                "content": "hello",
+                            },
+                        },
+                        {
+                            "sessionId": "group-1",
+                            "sessionType": "GROUP",
+                            "unreadMessageCount": 2,
+                        },
+                        {
+                            "sessionId": "read-1",
+                            "sessionType": "PRIVATE",
+                            "unreadMessageCount": 0,
+                        },
+                    ],
+                    "total": 3,
+                },
+            )
+        return httpx.Response(
+            200,
+            json={"code": "000000", "success": True, "data": 1},
+        )
+
+    client = BinanceChatClient(make_session(), http_transport=httpx.MockTransport(handler))
+    unread = await client.list_unread(session_type=SessionType.PRIVATE)
+    result = await client.mark_message_read("private-1")
+
+    assert unread.model_dump(mode="json") == {
+        "chats": [
+            {
+                "session_id": "private-1",
+                "session_name": "Alice",
+                "session_type": "PRIVATE",
+                "unread_count": 3,
+                "last_message_id": "message-3",
+                "last_message_time": 1234,
+                "last_message": {"msgId": "message-3", "content": "hello"},
+            }
+        ],
+        "total": 1,
+        "unread_total": 3,
+    }
+    assert result == 1
+    assert observed[0][0].endswith("/chat-list")
+    assert observed[1] == (
+        "/bapi/c2c/v2/private/c2c/chat/mark-message-read",
+        {"groupId": "private-1"},
+    )
+    assert client._http is not None
+    await client._http.aclose()
