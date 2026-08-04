@@ -23,6 +23,25 @@ def _settings(*, api_key: str | None = "test-key", host_port: int = 8123) -> Set
     )
 
 
+def test_agent_settings_uses_user_config_outside_project(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    config = home / ".config" / "bnchat2api" / "agent.env"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        "BINANCE_CHAT_API_URL=http://127.0.0.1:8111\n"
+        "BINANCE_CHAT_API_KEY=local-agent-key\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv(agent_cli.AGENT_ENV_FILE_VARIABLE, raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    settings = agent_cli._agent_settings()
+
+    assert settings.api_url == "http://127.0.0.1:8111"
+    assert settings.api_key_value() == "local-agent-key"
+
+
 @pytest.mark.asyncio
 async def test_status_uses_settings_url_and_api_key_header(capsys):
     observed: dict[str, object] = {}
@@ -78,6 +97,60 @@ async def test_chats_filters_session_type(requested_type, expected_type, capsys)
     assert output["total"] == 2
     assert output["total_available"] == 2
     assert output["returned"] == 1
+
+
+@pytest.mark.asyncio
+async def test_unread_uses_normalized_endpoint_and_type(capsys):
+    observed: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        observed["path"] = request.url.path
+        observed["params"] = dict(request.url.params)
+        return httpx.Response(
+            200,
+            json={
+                "chats": [{"session_id": "session-1", "unread_count": 2}],
+                "total": 1,
+                "unread_total": 2,
+            },
+        )
+
+    await agent_cli._run(
+        _args("unread", "--type", "private", "--limit", "50"),
+        settings=_settings(api_key=None),
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert observed == {
+        "path": "/v1/unread",
+        "params": {"rows": "50", "archived": "false", "session_type": "PRIVATE"},
+    }
+    output = json.loads(capsys.readouterr().out)
+    assert output["returned"] == 1
+    assert output["unread_total"] == 2
+    assert output["type"] == "private"
+
+
+@pytest.mark.asyncio
+async def test_read_posts_encoded_session_id(capsys):
+    observed: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        observed["method"] = request.method
+        observed["path"] = request.url.raw_path.decode()
+        return httpx.Response(
+            200,
+            json={"session_id": "session/with space", "marked": True, "result": 1},
+        )
+
+    await agent_cli._run(
+        _args("read", "session/with space"),
+        settings=_settings(api_key=None),
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert observed == {"method": "POST", "path": "/v1/chats/session%2Fwith%20space/read"}
+    assert json.loads(capsys.readouterr().out)["marked"] is True
 
 
 @pytest.mark.asyncio

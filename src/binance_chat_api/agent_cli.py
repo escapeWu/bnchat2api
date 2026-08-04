@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,6 +16,8 @@ from .config import Settings
 
 DEFAULT_TIMEOUT = 30.0
 MAX_MESSAGE_LENGTH = 10_000
+AGENT_ENV_FILE_VARIABLE = "BINANCE_CHAT_AGENT_ENV_FILE"
+DEFAULT_AGENT_ENV_FILE = Path("~/.config/bnchat2api/agent.env")
 
 
 class AgentCliError(Exception):
@@ -125,6 +128,14 @@ def _parser() -> argparse.ArgumentParser:
     chats.add_argument("--type", choices=("all", "private", "group"), default="all")
     chats.add_argument("--archived", action="store_true")
 
+    unread = commands.add_parser("unread", help="list server-authoritative unread sessions")
+    unread.add_argument("--limit", type=_bounded_limit, default=100)
+    unread.add_argument("--type", choices=("all", "private", "group"), default="all")
+    unread.add_argument("--archived", action="store_true")
+
+    read = commands.add_parser("read", help="mark one session read after processing it")
+    read.add_argument("session_id")
+
     send = commands.add_parser("send", help="send one text message")
     destination = send.add_mutually_exclusive_group(required=True)
     destination.add_argument("--session-id")
@@ -158,6 +169,18 @@ def _parser() -> argparse.ArgumentParser:
 def _service_url(settings: Settings, override: str | None) -> str:
     url = override or settings.api_url or f"http://127.0.0.1:{settings.host_port}"
     return url.rstrip("/")
+
+
+def _agent_settings() -> Settings:
+    explicit = os.environ.get(AGENT_ENV_FILE_VARIABLE)
+    if explicit:
+        return Settings(_env_file=Path(explicit).expanduser())
+    if Path(".env").is_file():
+        return Settings()
+    user_config = DEFAULT_AGENT_ENV_FILE.expanduser()
+    if user_config.is_file():
+        return Settings(_env_file=user_config)
+    return Settings(_env_file=None)
 
 
 def _detail_from_response(response: httpx.Response, secret: str | None = None) -> str:
@@ -311,6 +334,28 @@ async def _run_chats(api: _Api, args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
+async def _run_unread(api: _Api, args: argparse.Namespace) -> dict[str, Any]:
+    params: dict[str, Any] = {
+        "rows": args.limit,
+        "archived": str(args.archived).lower(),
+    }
+    if args.type != "all":
+        params["session_type"] = args.type.upper()
+    payload = _as_object(await api.request("GET", "/v1/unread", params=params), "unread")
+    chats = payload.get("chats")
+    if not isinstance(chats, list):
+        raise AgentCliError("invalid_json", "local API unread response has no chats list")
+    result = dict(payload)
+    result["returned"] = len(chats)
+    result["type"] = args.type
+    return result
+
+
+async def _run_read(api: _Api, args: argparse.Namespace) -> dict[str, Any]:
+    path = f"/v1/chats/{quote(args.session_id, safe='')}/read"
+    return _as_object(await api.request("POST", path), "read")
+
+
 async def _run_send(api: _Api, args: argparse.Namespace) -> dict[str, Any]:
     text = _read_message(args)
     payload: dict[str, Any] = {
@@ -385,7 +430,7 @@ async def _run_events(api: _Api, args: argparse.Namespace, *, pretty: bool) -> N
 async def _run(
     args: argparse.Namespace, *, settings: Settings | None = None, transport=None
 ) -> int:
-    settings = settings or Settings()
+    settings = settings or _agent_settings()
     api_key = settings.api_key_value()
     async with _Api(
         _service_url(settings, args.url),
@@ -398,6 +443,10 @@ async def _run(
             _write_json(result, pretty=args.pretty, secret=api_key)
         elif args.command == "chats":
             _write_json(await _run_chats(api, args), pretty=args.pretty, secret=api_key)
+        elif args.command == "unread":
+            _write_json(await _run_unread(api, args), pretty=args.pretty, secret=api_key)
+        elif args.command == "read":
+            _write_json(await _run_read(api, args), pretty=args.pretty, secret=api_key)
         elif args.command == "send":
             _write_json(await _run_send(api, args), pretty=args.pretty, secret=api_key)
         elif args.command == "history":

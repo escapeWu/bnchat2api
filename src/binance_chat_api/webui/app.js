@@ -9,6 +9,7 @@ const state = {
   cookieFileText: "",
   eventsAbort: null,
   eventsRetry: null,
+  readPending: new Set(),
   toastTimer: null,
 };
 
@@ -180,6 +181,16 @@ function chatType(chat) {
     : "PRIVATE";
 }
 
+function unreadCount(chat) {
+  const count = Number(chat?.unreadMessageCount ?? chat?.unread_count ?? 0);
+  return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+}
+
+function setUnreadCount(chat, count) {
+  chat.unreadMessageCount = Math.max(0, Number(count) || 0);
+  if (Object.hasOwn(chat, "unread_count")) chat.unread_count = chat.unreadMessageCount;
+}
+
 function chatPreview(chat) {
   const last = chat.lastMessage || chat.lastMsg || {};
   const value =
@@ -245,10 +256,21 @@ function renderChats() {
     preview.textContent = chatPreview(chat);
     copy.append(name, preview);
 
+    const meta = document.createElement("span");
+    meta.className = "chat-meta";
     const time = document.createElement("span");
     time.className = "chat-time";
     time.textContent = formatListTime(chat);
-    button.append(avatar, copy, time);
+    meta.append(time);
+    const unread = unreadCount(chat);
+    if (unread > 0) {
+      const badge = document.createElement("span");
+      badge.className = "unread-badge";
+      badge.textContent = unread > 99 ? "99+" : String(unread);
+      badge.setAttribute("aria-label", `${unread} 条未读消息`);
+      meta.append(badge);
+    }
+    button.append(avatar, copy, meta);
     button.addEventListener("click", () => selectChat(chat));
     el["chat-list"].append(button);
   }
@@ -282,8 +304,24 @@ async function selectChat(chat) {
     );
     for (const message of payload.messages || []) upsertMessage(message);
     renderMessages(true);
+    await markChatRead(chat);
   } catch (error) {
     showToast(`读取历史失败：${error.message}`);
+  }
+}
+
+async function markChatRead(chat, { quiet = false } = {}) {
+  const sessionId = chatId(chat);
+  if (!sessionId || unreadCount(chat) === 0 || state.readPending.has(sessionId)) return;
+  state.readPending.add(sessionId);
+  try {
+    await api(`/v1/chats/${encodeURIComponent(sessionId)}/read`, { method: "POST" });
+    setUnreadCount(chat, 0);
+    renderChats();
+  } catch (error) {
+    if (!quiet) showToast(`标记已读失败：${error.message}`);
+  } finally {
+    state.readPending.delete(sessionId);
   }
 }
 
@@ -386,17 +424,24 @@ function eventSessionId(event) {
 function handleEvent(event) {
   if (!event || typeof event !== "object") return;
   const sessionId = eventSessionId(event);
+  const incomingText = event.msgType === "U_TEXT" && event.self === false;
   if (event.msgType === "U_TEXT" && sessionId) {
-    const chat = state.chats.find((item) => chatId(item) === sessionId);
+    const chat =
+      state.chats.find((item) => chatId(item) === sessionId) ||
+      (state.currentChat && chatId(state.currentChat) === sessionId ? state.currentChat : null);
     if (chat) {
       chat.lastMessageContent = messageContent(event);
       chat.lastMessageTime = rawTimestamp(event);
+      if (incomingText) setUnreadCount(chat, unreadCount(chat) + 1);
       renderChats();
+    } else if (incomingText) {
+      void loadChats();
     }
   }
   if (state.currentChat && sessionId === chatId(state.currentChat)) {
     upsertMessage(event);
     renderMessages(true);
+    if (incomingText) void markChatRead(state.currentChat, { quiet: true });
   }
 }
 
@@ -450,6 +495,7 @@ async function connectEventStream() {
   } catch (error) {
     if (error.name !== "AbortError") {
       el["live-badge"].classList.remove("active");
+      void loadChats();
     }
   } finally {
     if (state.eventsAbort === controller && !controller.signal.aborted) {

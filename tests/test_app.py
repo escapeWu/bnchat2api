@@ -8,7 +8,8 @@ from pydantic import SecretStr
 from binance_chat_api.app import create_app
 from binance_chat_api.config import Settings
 from binance_chat_api.cookie_file import NetscapeCookieStore
-from binance_chat_api.models import MessageListResponse
+from binance_chat_api.models import MessageListResponse, UnreadChat, UnreadListResponse
+from binance_chat_api.protocol import SessionType
 
 VALID_COOKIE_TEXT = (
     "# Netscape HTTP Cookie File\n"
@@ -54,6 +55,69 @@ def test_history_openapi_default_rows_is_100(tmp_path):
     parameters = schema["paths"]["/v1/chats/{session_id}/messages"]["get"]["parameters"]
     rows = next(parameter for parameter in parameters if parameter["name"] == "rows")
     assert rows["schema"]["default"] == 100
+
+
+def test_unread_and_mark_read_http_routes(tmp_path):
+    observed: dict[str, object] = {}
+    settings = Settings(
+        session_path=tmp_path / "missing.session", auto_connect=False, _env_file=None
+    )
+
+    class FakeClient:
+        async def stop(self) -> None:
+            return None
+
+        async def list_unread(self, **kwargs: object) -> UnreadListResponse:
+            observed["unread"] = kwargs
+            return UnreadListResponse(
+                chats=[
+                    UnreadChat(
+                        session_id="session-1",
+                        session_name="Alice",
+                        session_type=SessionType.PRIVATE,
+                        unread_count=2,
+                        last_message_id="message-2",
+                    )
+                ],
+                total=1,
+                unread_total=2,
+            )
+
+        async def mark_message_read(self, session_id: str) -> int:
+            observed["read"] = session_id
+            return 1
+
+    with TestClient(create_app(settings)) as client:
+        client.app.state.runtime.client = FakeClient()
+        unread = client.get("/v1/unread?rows=50&session_type=PRIVATE")
+        marked = client.post("/v1/chats/session-1/read")
+
+    assert unread.status_code == 200
+    assert unread.json() == {
+        "chats": [
+            {
+                "session_id": "session-1",
+                "session_name": "Alice",
+                "session_type": "PRIVATE",
+                "unread_count": 2,
+                "last_message_id": "message-2",
+                "last_message_time": None,
+                "last_message": None,
+            }
+        ],
+        "total": 1,
+        "unread_total": 2,
+    }
+    assert marked.status_code == 200
+    assert marked.json() == {"session_id": "session-1", "marked": True, "result": 1}
+    assert observed == {
+        "unread": {
+            "rows": 50,
+            "include_archived": False,
+            "session_type": SessionType.PRIVATE,
+        },
+        "read": "session-1",
+    }
 
 
 def test_health_without_session(tmp_path):
